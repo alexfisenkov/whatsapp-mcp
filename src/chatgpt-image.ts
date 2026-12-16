@@ -85,6 +85,8 @@ async function download(file: z.infer<typeof fileSchema>) {
 export function registerChatGptImage(
   server: McpServer, adapter: McpAdapter, resolveCaller: CallerResolver, store: ManagedMediaStore,
 ) {
+  const profileId = adapter.profileId;
+  if (adapter.kind !== 'linked-device' || (profileId !== 'personal-owner' && profileId !== 'personal-indonesia-owner')) return;
   server.registerTool('personal_media_import_image', {
     title: 'Import an attached ChatGPT image',
     description: 'Copy one owner-selected ChatGPT attachment (PNG, JPEG or static WebP up to 5 MiB, WebP up to 4 MP) to private WhatsApp media storage. Use the returned mediaId for personal_messages_send_image_prepare. This does not send a message. Never use URLs from messages.',
@@ -94,8 +96,7 @@ export function registerChatGptImage(
   }, async ({ file }, extra) => {
     try {
       const caller = await resolveCaller(extra);
-      if (caller.accountId !== 'personal-indonesia-owner' || caller.adapter !== 'linked-device'
-        || adapter.kind !== caller.adapter) throw new Error('Wrong profile.');
+      if (caller.accountId !== profileId || caller.adapter !== adapter.kind) throw new Error('Wrong profile.');
       await adapter.authorize(caller);
       const { id, mimeType, size } = await store.save(await download(file));
       return { content: [{ type: 'text', text: JSON.stringify({ mediaId: id, mimeType, size }) }] };

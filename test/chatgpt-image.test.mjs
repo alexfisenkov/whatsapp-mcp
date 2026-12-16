@@ -11,7 +11,7 @@ test('ChatGPT image uses the fileParams contract and isolates profile, host, byt
   const server = new McpServer({ name: 'test', version: '1' });
   const saved = [];
   let authorized = false;
-  registerChatGptImage(server, { kind: caller.adapter, authorize() { if (!authorized) throw Error('Denied'); } },
+  registerChatGptImage(server, { kind: caller.adapter, profileId: caller.accountId, authorize() { if (!authorized) throw Error('Denied'); } },
     () => caller, { save(data) { saved.push(data); return { id: 'example', mimeType: data.mimeType, size: data.bytes.length }; } });
   const client = new Client({ name: 'test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -36,6 +36,8 @@ test('ChatGPT image uses the fileParams contract and isolates profile, host, byt
   }
   await rejected();
   authorized = true;
+  caller.accountId = 'personal-owner';
+  await rejected();
   caller.accountId = 'other';
   await rejected();
   caller.accountId = 'personal-indonesia-owner';
@@ -74,7 +76,7 @@ test('ChatGPT image uses the fileParams contract and isolates profile, host, byt
 test('source failures classify the provider without disclosing arbitrary hosts or signed links', async t => {
   let handler;
   registerChatGptImage({ registerTool(_name, _options, call) { handler = call; } },
-    { kind: 'linked-device', authorize() {} }, () => ({ adapter: 'linked-device', accountId: 'personal-indonesia-owner' }), {});
+    { kind: 'linked-device', profileId: 'personal-indonesia-owner', authorize() {} }, () => ({ adapter: 'linked-device', accountId: 'personal-indonesia-owner' }), {});
   const net = t.mock.method(globalThis, 'fetch', () => { throw Error(); });
   for (const [url, kind] of [['https://private.example.org', 'other HTTPS origin'],
     ['sandbox:/begin', 'not HTTPS'], ['https://files.openai.com:8443', 'unexpected URL components'],

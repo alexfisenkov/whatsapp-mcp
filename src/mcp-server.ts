@@ -194,7 +194,7 @@ export function createMcpServer(
   }
 
   if (options.mediaStore) {
-    if (indonesiaOwner) registerChatGptImage(server, adapter, resolveCaller, options.mediaStore);
+    registerChatGptImage(server, adapter, resolveCaller, options.mediaStore);
     const template = new ResourceTemplate('whatsapp-media://{mediaId}', { list: undefined });
     server.registerResource('whatsapp-media', template, {
       title: 'Private WhatsApp media by managed ID',

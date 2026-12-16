@@ -26,13 +26,14 @@ for (const profileId of ['personal-indonesia-owner', 'personal-owner', undefined
       async authorize() {},
       async execute() { writes++; },
     };
-    const server = createMcpServer(adapter, () => caller, { mutationCoordinator });
+    const server = createMcpServer(adapter, () => caller, { mutationCoordinator, mediaStore: {} });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'owner-send', version: '1' });
     t.after(async () => { await client.close(); await server.close(); });
     await server.connect(st);
     await client.connect(ct);
     const { tools } = await client.listTools();
+    assert.equal(tools.some(tool => tool.name === 'personal_media_import_image'), Boolean(profileId));
     for (const tool of tools.filter(tool => tool.name.endsWith('_prepare'))) {
       const scoped = profileId === 'personal-indonesia-owner' && tool.name.startsWith('personal_messages_send_');
       const reply = await client.callTool({ name: tool.name, arguments: { chatId: 'test' } });
