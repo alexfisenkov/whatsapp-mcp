@@ -12,7 +12,7 @@ const pageSchema = z.object({ limit: WAHA_LIMIT, offset: z.number().int().min(0)
 
 export const emptyInput = z.object({}).strict();
 export const chatListInput = pageSchema.extend({
-  sortBy: z.enum(['messageTimestamp', 'id', 'name']).default('messageTimestamp'),
+  sortBy: z.enum(['messageTimestamp', 'id']).default('messageTimestamp'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 export const chatsOverviewInput = pageSchema.extend({

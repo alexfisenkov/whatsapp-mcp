@@ -193,3 +193,26 @@ test('WAHA rejects public upstream origins and bounds the history sync contract'
   assert.equal(historyStore.saved.coverage.source, 'waha-noweb-bounded-sync');
   await assert.rejects(() => adapter.syncHistory({ pageSize: 51, maxPages: 1 }, caller, historyStore));
 });
+
+test('chat list translates the public timestamp sort to the NOWEB field', async () => {
+  const seen = [];
+  const adapter = createWahaPersonalAdapter(config({ fetchImpl: async url => {
+    seen.push(new URL(url).searchParams.get('sortBy'));
+    return jsonResponse([]);
+  } }));
+  for (const input of [{}, { sortBy: 'messageTimestamp' }, { sortBy: 'id' }])
+    await adapter.execute('personal.chats.list', input, caller);
+  assert.deepEqual(seen, ['conversationTimestamp', 'conversationTimestamp', 'id']);
+});
+
+test('restricted health reports only the bound session status on 403', async () => {
+  const calls = [];
+  const adapter = createWahaPersonalAdapter(config({ fetchImpl: async url => {
+    calls.push(new URL(url).pathname);
+    return calls.length === 1 ? jsonResponse({}, 403) : jsonResponse({ status: 'FAILED', me: {} });
+  } }));
+  assert.deepEqual(await adapter.execute('personal.system.health', {}, caller), { scope: 'session', status: 'FAILED' });
+  assert.deepEqual(calls, ['/health', '/api/sessions/student_account_1']);
+  await assert.rejects(adapter.execute('personal.chats.list', { sortBy: 'name' }, caller));
+  assert.equal(calls.length, 2);
+});

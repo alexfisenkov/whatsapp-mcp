@@ -114,6 +114,8 @@ export async function createServiceRuntime(
     ...(releaseRevision ? { releaseRevision } : {}),
   });
 
+  adapter = { ...adapter, profileId };
+
   const metaWebhook = configured && adapterKind === 'business-graph' && historyStore
     && env.WHATSAPP_META_APP_SECRET && env.WHATSAPP_META_VERIFY_TOKEN && 'accessToken' in providerConfig
     ? makeMetaWebhookConfig(providerConfig, historyStore, env)

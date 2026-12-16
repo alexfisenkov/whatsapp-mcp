@@ -5,7 +5,7 @@ import type { AdapterOperation, McpAdapter } from '../../mcp-server.js';
 import type { MutationCaller } from '../../mutations.js';
 import { MANAGED_MEDIA_MIME_TYPES, type ManagedMediaStore } from '../../media-store.js';
 import type { SqliteHistoryStore } from '../../sqlite-history.js';
-import { assertCaller, assertWahaBaseUrl, BoundedJsonClient, encodePathSegment, positiveLimit, type ProviderRuntimeOptions } from '../common.js';
+import { assertCaller, assertWahaBaseUrl, BoundedJsonClient, encodePathSegment, positiveLimit, ProviderHttpError, type ProviderRuntimeOptions } from '../common.js';
 import {
   chatListInput, chatsOverviewInput, contactGetInput, emptyInput, groupCreateInput, groupDescriptionInput,
   groupGetInput, groupMembersInput, groupParticipantsInput, groupSubjectInput, groupLeaveInput, markReadInput,
@@ -207,8 +207,14 @@ async function executeOperation(
 ): Promise<unknown> {
   switch (operationId) {
     case 'personal.system.health': {
-      const result = await client.json<Record<string, unknown>>({ method: 'GET', path: '/health' });
-      return projectObject(result, ['status']);
+      try {
+        const result = await client.json<Record<string, unknown>>({ method: 'GET', path: '/health' });
+        return projectObject(result, ['status']);
+      } catch (error) {
+        if (!(error instanceof ProviderHttpError) || error.status !== 403) throw error;
+        const state = await client.json<Record<string, unknown>>({ method: 'GET', path: `/api/sessions/${encodePathSegment(session)}` });
+        return { scope: 'session', ...projectObject(state, ['status']) };
+      }
     }
     case 'personal.system.version': {
       const result = await client.json<Record<string, unknown>>({ method: 'GET', path: '/api/version' });
@@ -225,7 +231,7 @@ async function executeOperation(
     case 'personal.chats.list': {
       const page = input as ChatListInput;
       const limit = positiveLimit(page.limit, 50, 200);
-      const query = new URLSearchParams({ limit: String(limit), offset: String(page.offset), sortBy: page.sortBy, sortOrder: page.sortOrder });
+      const query = new URLSearchParams({ limit: String(limit), offset: String(page.offset), sortBy: page.sortBy === 'messageTimestamp' ? 'conversationTimestamp' : page.sortBy, sortOrder: page.sortOrder });
       return { chats: projectList(await client.json<unknown>({ method: 'GET', path: `/api/${encodePathSegment(session)}/chats`, query }), projectChat) };
     }
     case 'personal.chats.overview': {
