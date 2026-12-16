@@ -317,8 +317,9 @@ architecture-specific tag/digest и сначала проверяй staged NOWEB
 сначала уточни их. Подтверждения интерфейса ChatGPT регулируются отдельно.
 
 Прикрепи выбранное в Library изображение к разговору. Инструмент
-`personal_media_import_image` использует openai/fileParams, принимает JPEG и PNG
-до 5 МиБ и возвращает mediaId для personal_messages_send_image_prepare.
+`personal_media_import_image` использует openai/fileParams, принимает JPEG, PNG и статический WebP
+до 5 МиБ. Для WebP до 4 Мп нужен Python 3 с Pillow и libwebp на сервере.
+Конвертер преобразует WebP в JPEG на белом фоне. Инструмент возвращает mediaId для personal_messages_send_image_prepare.
 Импорт сохраняет копию в закрытом хранилище профиля без автоматического удаления.
 Ссылки из переписки использовать нельзя. После обновления проверь tools/list,
 метаданные файла и импорт синтетического вложения через облачный клиент.

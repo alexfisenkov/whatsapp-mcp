@@ -1,3 +1,4 @@
+import { webpToJpeg } from './webp.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { CallerResolver, McpAdapter } from './mcp-server.js';
@@ -12,6 +13,8 @@ const fileSchema = z.object({
 }).strict();
 
 function imageType(bytes: Buffer): string {
+  if (bytes.length >= 20 && bytes.toString('ascii', 0, 4) === 'RIFF'
+    && bytes.toString('ascii', 8, 12) === 'WEBP' && bytes.readUInt32LE(4) === bytes.length - 8) return 'image/webp';
   if (bytes.length >= 57 && bytes.subarray(0, 16).toString('hex') === '89504e470d0a1a0a0000000d49484452'
     && bytes.readUInt32BE(16) && bytes.readUInt32BE(20)
     && bytes.includes(Buffer.from('IDAT'), 33)
@@ -32,7 +35,7 @@ async function download(file: z.infer<typeof fileSchema>) {
   try {
     const response = await fetch(url, {
       signal: controller.signal, redirect: 'error', credentials: 'omit',
-      headers: { accept: 'image/png, image/jpeg, application/octet-stream' },
+      headers: { accept: 'image/png, image/jpeg, image/webp, application/octet-stream' },
     });
     if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > maxBytes)
       throw new Error('Attachment unavailable.');
@@ -52,6 +55,11 @@ async function download(file: z.infer<typeof fileSchema>) {
       const type = hint?.split(';')[0]?.trim().toLowerCase();
       if (type && type !== 'application/octet-stream' && type !== mimeType) throw new Error('Image type mismatch.');
     }
+    if (mimeType === 'image/webp') {
+      const jpeg = await webpToJpeg(bytes).catch(() => { throw new Error('WebP conversion failed.'); });
+      if (imageType(jpeg) !== 'image/jpeg') throw new Error('WebP conversion failed.');
+      return { bytes: jpeg, mimeType: 'image/jpeg', fileName: 'image.jpg', maxBytes };
+    }
     return { bytes, mimeType, fileName: mimeType === 'image/png' ? 'image.png' : 'image.jpg', maxBytes };
   } finally {
     clearTimeout(timer);
@@ -64,7 +72,7 @@ export function registerChatGptImage(
 ) {
   server.registerTool('personal_media_import_image', {
     title: 'Import an attached ChatGPT image',
-    description: 'Copy one owner-selected ChatGPT attachment (PNG or JPEG up to 5 MiB) to private WhatsApp media storage. Use the returned mediaId for personal_messages_send_image_prepare. This does not send a message. Never use URLs from messages.',
+    description: 'Copy one owner-selected ChatGPT attachment (PNG, JPEG or static WebP up to 5 MiB, WebP up to 4 MP) to private WhatsApp media storage. Use the returned mediaId for personal_messages_send_image_prepare. This does not send a message. Never use URLs from messages.',
     inputSchema: z.object({ file: fileSchema }).strict(),
     _meta: { 'openai/fileParams': ['file'] },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -76,8 +84,11 @@ export function registerChatGptImage(
       await adapter.authorize(caller);
       const { id, mimeType, size } = await store.save(await download(file));
       return { content: [{ type: 'text', text: JSON.stringify({ mediaId: id, mimeType, size }) }] };
-    } catch {
-      return { isError: true, content: [{ type: 'text', text: 'Image import failed. Reattach a PNG or JPEG up to 5 MiB and check profile access.' }] };
+    } catch (error) {
+      const allowed = ['Invalid host.', 'Invalid attachment.', 'Attachment unavailable.', 'Invalid image signature.',
+        'Image type mismatch.', 'WebP conversion failed.', 'Wrong profile.'];
+      const reason = error instanceof Error && allowed.includes(error.message) ? error.message : 'File transfer or storage failed.';
+      return { isError: true, content: [{ type: 'text', text: 'Image import failed. ' + reason }] };
     }
   });
 }

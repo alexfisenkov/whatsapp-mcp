@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -55,4 +56,17 @@ test('ChatGPT image uses the fileParams contract and isolates profile, host, byt
   const result = await call();
   assert.deepEqual(JSON.parse(result.content[0].text), { mediaId: 'example', mimeType: 'image/png', size: png.length });
   assert.deepEqual(saved[0].bytes, png);
+  const webp = Buffer.from('UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoEAAQAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=', 'base64');
+  respond = () => new Response(webp, { headers: { 'content-type': 'image/webp' } });
+  const imported = await call({ mime_type: 'image/webp' });
+  const python = process.platform === 'linux' ? '/usr/bin/python3' : 'python3';
+  if (spawnSync(python, ['-I', '-c', "from PIL import features; assert features.check('webp')"]).status === 0) {
+    assert.equal(saved[1]?.mimeType, 'image/jpeg');
+    assert.equal(saved[1].bytes.readUIntBE(0, 3), 0xffd8ff);
+    assert.equal(saved[1].bytes.readUInt16BE(saved[1].bytes.length - 2), 0xffd9);
+  } else {
+    assert.equal(imported.isError, true);
+  }
+  webp.fill(0, 12);
+  assert.equal((await call()).isError, true);
 });
