@@ -24,12 +24,25 @@ function imageType(bytes: Buffer): string {
   throw new Error('Invalid image signature.');
 }
 
+class AttachmentSourceError extends Error {}
+
 async function download(file: z.infer<typeof fileSchema>) {
   if (!file.file_id.trim() || file.download_url.length > 16384) throw new Error('Invalid attachment.');
-  const url = new URL(file.download_url);
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
-    !(url.hostname === 'files.openai.com' || url.hostname === 'oaiusercontent.com'
-      || url.hostname.endsWith('.oaiusercontent.com'))) throw new Error('Invalid host.');
+  let url: URL;
+  try { url = new URL(file.download_url); }
+  catch { throw new AttachmentSourceError('invalid reference'); }
+  if (url.protocol !== 'https:') throw new AttachmentSourceError('not HTTPS');
+  if (url.port || url.username || url.password || url.hash) throw new AttachmentSourceError('unexpected URL components');
+  if (!(url.hostname === 'files.openai.com' || url.hostname === 'oaiusercontent.com'
+      || url.hostname.endsWith('.oaiusercontent.com'))) {
+    // Only classify public service domains. Never echo a URL, arbitrary host or file identifier.
+    const family = ['openai.com', 'chatgpt.com', 'blob.core.windows.net', 'oaiusercontent.com',
+      'oaistatic.com', 'openaiusercontent.com', 'amazonaws.com', 'googleapis.com', 'azureedge.net']
+      .find(suffix => url.hostname === suffix || url.hostname.endsWith('.' + suffix));
+    const known = ['chatgpt.com', 'files.chatgpt.com', 'cdn.openai.com', 'api.openai.com',
+      'files.oaiusercontent.com', 'sandbox.openai.com', 'web-sandbox.oaiusercontent.com'];
+    throw new AttachmentSourceError(known.includes(url.hostname) ? url.hostname : family || 'other HTTPS origin');
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
@@ -85,7 +98,12 @@ export function registerChatGptImage(
       const { id, mimeType, size } = await store.save(await download(file));
       return { content: [{ type: 'text', text: JSON.stringify({ mediaId: id, mimeType, size }) }] };
     } catch (error) {
-      const allowed = ['Invalid host.', 'Invalid attachment.', 'Attachment unavailable.', 'Invalid image signature.',
+      if (error instanceof AttachmentSourceError) return {
+        isError: true,
+        content: [{ type: 'text', text: 'Image source rejected (' + error.message
+          + '). Select the original image from Library as a chat attachment. Never construct a URL or relay it through another host.' }],
+      };
+      const allowed = ['Invalid attachment.', 'Attachment unavailable.', 'Invalid image signature.',
         'Image type mismatch.', 'WebP conversion failed.', 'Wrong profile.'];
       const reason = error instanceof Error && allowed.includes(error.message) ? error.message : 'File transfer or storage failed.';
       return { isError: true, content: [{ type: 'text', text: 'Image import failed. ' + reason }] };

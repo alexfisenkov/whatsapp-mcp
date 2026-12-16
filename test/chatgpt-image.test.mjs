@@ -70,3 +70,19 @@ test('ChatGPT image uses the fileParams contract and isolates profile, host, byt
   webp.fill(0, 12);
   assert.equal((await call()).isError, true);
 });
+
+test('source failures classify the provider without disclosing arbitrary hosts or signed links', async t => {
+  let handler;
+  registerChatGptImage({ registerTool(_name, _options, call) { handler = call; } },
+    { kind: 'linked-device', authorize() {} }, () => ({ adapter: 'linked-device', accountId: 'personal-indonesia-owner' }), {});
+  const net = t.mock.method(globalThis, 'fetch', () => { throw Error(); });
+  for (const [url, kind] of [['https://private.example.org', 'other HTTPS origin'],
+    ['sandbox:/begin', 'not HTTPS'], ['https://files.openai.com:8443', 'unexpected URL components'],
+    ['https://private.blob.core.windows.net', 'blob.core.windows.net'], ['bad', 'invalid reference']]) {
+    const reply = await handler({ file: { file_id: 'secret', download_url: url + '/secret?sig=secret' } }, {});
+    assert.equal(reply.isError, true);
+    assert.ok(reply.content[0].text.includes('(' + kind + ')'));
+    assert.doesNotMatch(reply.content[0].text, /secret|private|sig=/);
+  }
+  assert.equal(net.mock.callCount(), 0);
+});
