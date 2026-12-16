@@ -1,3 +1,4 @@
+import { fetchBlob, signedBlob } from './azure-attachment.js';
 import { webpToJpeg } from './webp.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -33,7 +34,8 @@ async function download(file: z.infer<typeof fileSchema>) {
   catch { throw new AttachmentSourceError('invalid reference'); }
   if (url.protocol !== 'https:') throw new AttachmentSourceError('not HTTPS');
   if (url.port || url.username || url.password || url.hash) throw new AttachmentSourceError('unexpected URL components');
-  if (!(url.hostname === 'files.openai.com' || url.hostname === 'oaiusercontent.com'
+  const azure = signedBlob(url);
+  if (!azure && !(url.hostname === 'files.openai.com' || url.hostname === 'oaiusercontent.com'
       || url.hostname.endsWith('.oaiusercontent.com'))) {
     // Only classify public service domains. Never echo a URL, arbitrary host or file identifier.
     const family = ['openai.com', 'chatgpt.com', 'blob.core.windows.net', 'oaiusercontent.com',
@@ -46,7 +48,7 @@ async function download(file: z.infer<typeof fileSchema>) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(url, {
+    const response = azure ? await fetchBlob(url, controller.signal) : await fetch(url, {
       signal: controller.signal, redirect: 'error', credentials: 'omit',
       headers: { accept: 'image/png, image/jpeg, image/webp, application/octet-stream' },
     });
